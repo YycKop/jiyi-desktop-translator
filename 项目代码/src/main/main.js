@@ -1987,6 +1987,70 @@ async function runSmokeTest() {
       report.checks.hudSubtitleCaptureLoss = { ok: false, error: String(e && e.message) };
     }
 
+    /* 第二十八轮：拖动「窗口本身」时，Chromium 会因为"指针跑出窗口/系统手势接管"主动派发
+       pointercancel。旧代码把它当松手 → 拖到一半窗口就停住，用户得重新按住手柄再拖。
+       这里模拟：拖起来 → 派发 pointercancel → 继续移动光标，窗口必须继续跟手；
+       最后 pointerup 才冻结。 */
+    try {
+      const dragBase = hudWin4.getBounds();
+      const cursor0 = { x: dragBase.x + 240, y: dragBase.y + 40 };
+      await hudWin4.webContents.executeJavaScript(`(() => {
+        const h = document.getElementById('dock-handle');
+        if (!h) return false;
+        window.__dshTestCursor = { x: ${cursor0.x}, y: ${cursor0.y} };
+        h.dispatchEvent(new PointerEvent('pointerdown', {
+          bubbles: true, cancelable: true, pointerId: 31, button: 0, buttons: 1,
+          screenX: ${cursor0.x}, screenY: ${cursor0.y},
+        }));
+        return true;
+      })()`, true);
+      await sleep(200);
+      const dragStart = hudWin4.getBounds();
+      await hudWin4.webContents.executeJavaScript(`(() => {
+        const h = document.getElementById('dock-handle');
+        window.__dshTestCursor = { x: ${cursor0.x + 90}, y: ${cursor0.y} };
+        document.dispatchEvent(new PointerEvent('pointermove', {
+          bubbles: true, pointerId: 31, buttons: 1,
+          screenX: ${cursor0.x + 90}, screenY: ${cursor0.y},
+        }));
+        // 关键：模拟浏览器在拖动途中取消指针
+        if (h) h.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, pointerId: 31 }));
+        return true;
+      })()`, true);
+      await sleep(220);
+      const afterCancel = hudWin4.getBounds();
+      await hudWin4.webContents.executeJavaScript(`(() => {
+        window.__dshTestCursor = { x: ${cursor0.x + 180}, y: ${cursor0.y} };
+        document.dispatchEvent(new PointerEvent('pointermove', {
+          bubbles: true, pointerId: 31, buttons: 1,
+          screenX: ${cursor0.x + 180}, screenY: ${cursor0.y},
+        }));
+        return true;
+      })()`, true);
+      await sleep(220);
+      const afterMore = hudWin4.getBounds();
+      await hudWin4.webContents.executeJavaScript(`(() => {
+        window.__dshTestCursor = null;
+        document.dispatchEvent(new PointerEvent('pointerup', {
+          bubbles: true, pointerId: 31, buttons: 0,
+          screenX: ${cursor0.x + 180}, screenY: ${cursor0.y},
+        }));
+        return true;
+      })()`, true);
+      await sleep(200);
+      const dragFrozen = hudWin4.getBounds();
+      report.checks.hudDockDragSurvivesCancel = {
+        ok: afterCancel.x > dragStart.x + 40 && afterMore.x > afterCancel.x + 40
+          && Math.abs(dragFrozen.x - afterMore.x) <= 3,
+        start: dragStart.x,
+        afterCancel: afterCancel.x,
+        afterMore: afterMore.x,
+        frozen: dragFrozen.x,
+      };
+    } catch (e) {
+      report.checks.hudDockDragSurvivesCancel = { ok: false, error: String(e && e.message) };
+    }
+
     // 第二十轮：拖底边改字幕条高度（axis:'y'），松手写回 hud.subtitleHeight
     // 第二十三轮需求 2/3：顺便量一下热区厚度与顶部拖动区（要随尺寸变大、要看得见）
     const readEdgeMetrics = () => hudWin4.webContents.executeJavaScript(`

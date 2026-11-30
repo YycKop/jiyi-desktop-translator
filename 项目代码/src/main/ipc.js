@@ -135,6 +135,11 @@ function register(ctx) {
    */
   const dragAnchors = new WeakMap();
   const HUD_DRAG_TICK_MS = 16;
+  /* 第二十八轮：拖动收尾的"兜底静默"阈值。
+   * 松手时如果光标已经在窗口外，渲染进程可能既收不到 pointerup 也收不到 pointermove，
+   * 主进程就会一直跟着光标搬窗口。这里用"渲染进程没有心跳 + 光标也没动"双条件收尾，
+   * 只要还在移动就绝不误判。 */
+  const HUD_DRAG_IDLE_MS = 900;
   /* 第二十三轮：拖动和改尺寸用同一套「屏幕坐标绝对锚点 + 主进程轮询」。
    * 之前只靠渲染进程上报的 screenX/screenY：字幕条又宽又长，光标很快会移出窗口，
    * 事件一丢就"拖不动 / 拖一半停住"。现在主进程按 16ms 直接读真实光标，
@@ -144,6 +149,16 @@ function register(ctx) {
     if (!a) return null;
     const pt = a.testCursor || readResizeCursor(null);
     if (!pt) return win.getBounds();
+    const now = Date.now();
+    if (pt.x !== a.lastCursor.x || pt.y !== a.lastCursor.y) {
+      a.lastCursor = { x: pt.x, y: pt.y };
+      a.lastMovedAt = now;
+    }
+    // 双条件兜底：渲染进程长时间没心跳，光标也长时间没动 → 判定已经松手
+    if (now - a.lastMsgAt > HUD_DRAG_IDLE_MS && now - a.lastMovedAt > HUD_DRAG_IDLE_MS) {
+      stopHudDrag(win);
+      return win.getBounds();
+    }
     try {
       win.setPosition(Math.round(a.x + (pt.x - a.cx)), Math.round(a.y + (pt.y - a.cy)));
     } catch (e) { stopHudDrag(win); }
@@ -181,6 +196,9 @@ function register(ctx) {
         cy: cursor.y,
         testCursor: HUD_RESIZE_TEST_MODE && p.testCursor ? cursor : null,
         timer,
+        lastCursor: { x: cursor.x, y: cursor.y },
+        lastMovedAt: Date.now(),
+        lastMsgAt: Date.now(),
       });
       if (ctx.wm.onHudResizeActive) ctx.wm.onHudResizeActive(true);
       // 悬浮球被拖动时暂停悬停轮询，避免中途切穿透导致鼠标事件断掉
@@ -190,6 +208,7 @@ function register(ctx) {
     if (p.phase === 'move') {
       const a = dragAnchors.get(win);
       if (!a) return win.getBounds();
+      a.lastMsgAt = Date.now();
       if (HUD_RESIZE_TEST_MODE && p.testCursor) {
         const c = readResizeCursor(p);
         if (c) a.testCursor = c;

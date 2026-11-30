@@ -576,6 +576,21 @@ hudSubtitleMode / settingsPriority / settingsHudMode` 均为 `true`（打包产�
 - **`gh-publish.ps1` 的资产名必须 ASCII**，且 PS 5.1 没有预加载 `HttpClient`，大文件走
   `HttpWebRequest` 流式上传；一次 Release 可用 `-ExtraAsset '路径,名'` 追加多平台包。
 
+### 第三十轮（拖动中途被取消指针 + 发版 1.1.1）
+
+- **`pointercancel` 也不是松手**：窗口正在被拖动时，Chromium 会因为"指针跑出窗口/系统手势接管"
+  主动 cancel 这个指针。三处拖动（标题栏、字幕条控制条、左右/底边热区）以前都把
+  `pointercancel` 接到 `finish/endDrag`，于是快速甩动时拖动半路就断，得重新按住手柄。
+  现在 cancel 只当"捕获失效"：`setPointerCapture` 抢回，真正的收尾只认 `pointerup` /
+  `pointermove` 里 `buttons === 0` / 主进程静默兜底。
+- **松手可能发生在窗口外**：拖动时窗口跟着光标跑，`pointerup` 未必再回到手柄上。字幕条控制条
+  的拖动要在 `document` 上补一层 `pointerup`（capture 阶段）兜底。
+- **主进程必须有"双条件"静默兜底**：`applyHudDrag()` 里记录 `lastMsgAt`（渲染进程心跳）与
+  `lastMovedAt`（光标位置变化），两者都静默 900ms 才判定收尾（`HUD_DRAG_IDLE_MS`）。
+  只看其一都会误伤：光看心跳，光标移出窗口后事件断流会提前收尾；光看光标，用户按住不动就断了。
+- **自检要模拟"拖动中被 cancel"**：`hudDockDragSurvivesCancel` 拖起来 → 派发 `pointercancel` →
+  再移动假光标，断言窗口继续跟手（380 → 470 → 560），`pointerup` 后冻结。
+
 ## 7. 已记录的技术偏离（需在文档中保持一致）
 
 | 偏离点 | 原方案 | 实际方案 | 原因 |

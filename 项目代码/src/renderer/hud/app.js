@@ -329,7 +329,6 @@ function endDrag() {
   dragging = null;
   document.removeEventListener('pointermove', onDragDocMove, true);
   document.removeEventListener('pointerup', endDrag, true);
-  document.removeEventListener('pointercancel', endDrag, true);
   api.hud.drag('end', 0, 0).catch(() => {});
 }
 
@@ -348,7 +347,6 @@ el.head.addEventListener('pointerdown', (e) => {
   try { el.head.setPointerCapture(e.pointerId); } catch { /* ignore */ }
   document.addEventListener('pointermove', onDragDocMove, true);
   document.addEventListener('pointerup', endDrag, true);
-  document.addEventListener('pointercancel', endDrag, true);
   api.hud.drag('start', e.screenX, e.screenY, testOpt()).catch(() => {});
   e.preventDefault();
 });
@@ -357,7 +355,11 @@ el.head.addEventListener('pointermove', (e) => {
   api.hud.drag('move', e.screenX, e.screenY, testOpt()).catch(() => {});
 });
 el.head.addEventListener('pointerup', endDrag);
-el.head.addEventListener('pointercancel', endDrag);
+// 第二十八轮：pointercancel ≠ 松手（窗口被拖动时 Chromium 会主动 cancel 指针）
+el.head.addEventListener('pointercancel', () => {
+  if (!dragging) return;
+  try { el.head.setPointerCapture(dragging.pointerId); } catch { /* 靠 document 级监听 */ }
+});
 el.head.addEventListener('lostpointercapture', () => {
   if (!dragging) return;
   try { el.head.setPointerCapture(dragging.pointerId); } catch { /* 靠 document 级监听 */ }
@@ -605,7 +607,16 @@ if (el.dockHandle) {
     api.hud.drag('move', e.screenX, e.screenY, testOpt());
   };
   el.dockHandle.addEventListener('pointerup', endDrag);
-  el.dockHandle.addEventListener('pointercancel', endDrag);
+  // 第二十八轮：pointercancel ≠ 松手。窗口一边移动一边被 Chromium 取消指针时，
+  // 以前会直接收尾 → 拖到一半窗口停住（"移动快点就丢失拖动状态"）。改成只抢回捕获。
+  el.dockHandle.addEventListener('pointercancel', (e) => {
+    if (!pressed) return;
+    try { el.dockHandle.setPointerCapture(e.pointerId); } catch { /* 靠 document 级监听 */ }
+  });
+  // 松手可能发生在窗口外（拖动时窗口跟着走，光标容易跑出窗口）：document 级兜一层
+  document.addEventListener('pointerup', (e) => {
+    if (pressed && e.pointerId === dockPid) endDrag(e);
+  }, true);
   // 捕获丢失 ≠ 松手：控制条本身是半个拖拽区，快速移动时最容易丢捕获
   el.dockHandle.addEventListener('lostpointercapture', () => {
     if (!pressed) return;
@@ -675,7 +686,11 @@ function bindEdgeResize(node, edge, axis) {
     sendMove(e);
   };
   const onDocUp = () => finish();
-  const onDocCancel = () => finish();
+  /* 第二十八轮：pointercancel 不是松手。
+     窗口正在被拖动/拉伸时，Chromium 遇到"指针跑出窗口""系统手势接管"就会直接
+     cancel 这个指针；以前把它当松手，于是快速甩动时拖动半路就断，还得重新按住。
+     现在只当"这次指针没了"，真正的收尾交给 pointerup / buttons===0 / 主进程静默兜底。 */
+  const onDocCancel = () => { /* 忽略：等 pointerup 或主进程判定松手 */ };
   const attachDoc = () => {
     document.addEventListener('pointermove', onDocMove, true);
     document.addEventListener('pointerup', onDocUp, true);
@@ -718,7 +733,11 @@ function bindEdgeResize(node, edge, axis) {
     try { node.setPointerCapture(st.pid); } catch { /* 回不来了，document 级监听兜底 */ }
   });
   node.addEventListener('pointerup', finish);
-  node.addEventListener('pointercancel', finish);
+  // 同 onDocCancel：取消指针不等于松手，只尝试抢回捕获，继续拖
+  node.addEventListener('pointercancel', () => {
+    if (!st) return;
+    try { node.setPointerCapture(st.pid); } catch { /* 靠 document 级监听 */ }
+  });
   window.addEventListener('blur', finish);
 }
 

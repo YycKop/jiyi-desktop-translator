@@ -19,10 +19,10 @@
 
 | 平台 | 包 | 大小 | 说明 |
 | --- | --- | --- | --- |
-| Windows 10/11 x64 | `jiyi-1.1.0-portable-win-x64-nomodel.zip` | ≈ 212 MB | 解压后双击 `即译.exe`；不含离线模型 |
-| macOS 11+（Apple Silicon） | `jiyi-1.1.0-macos-arm64.zip` | ≈ 144 MB | 解压得到 `即译.app`，拖进「应用程序」 |
-| macOS 11+（Intel） | `jiyi-1.1.0-macos-x64.zip` | ≈ 150 MB | 同上，Intel 机型用这个 |
-| Linux x64（glibc 2.28+） | `jiyi-1.1.0-linux-x64.tar.gz` | ≈ 154 MB | 解压后运行 `./即译.sh` |
+| Windows 10/11 x64 | `jiyi-1.1.1-portable-win-x64-nomodel.zip` | ≈ 212 MB | 解压后双击 `即译.exe`；不含离线模型 |
+| macOS 11+（Apple Silicon） | `jiyi-1.1.1-macos-arm64.zip` | ≈ 144 MB | 解压得到 `即译.app`，拖进「应用程序」 |
+| macOS 11+（Intel） | `jiyi-1.1.1-macos-x64.zip` | ≈ 150 MB | 同上，Intel 机型用这个 |
+| Linux x64（glibc 2.28+） | `jiyi-1.1.1-linux-x64.tar.gz` | ≈ 154 MB | 解压后运行 `./即译.sh` |
 
 所有包都**不含**离线翻译模型（原因见下）。需要离线时按「离线模型」一节自行放 GGUF，
 各平台还要自备对应平台的 `llama-server`。
